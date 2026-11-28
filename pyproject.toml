@@ -12,6 +12,9 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8"]
+langgraph = [
+    "langgraph>=1.2.24",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

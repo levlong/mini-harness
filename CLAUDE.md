@@ -40,17 +40,24 @@ uv sync                      # install
 cp .env.example .env         # then fill GEMINI_API_KEY and MODEL
 uv run python main.py "list the files here and summarize README.md"
 uv run pytest                # tests use a fake LLM, no network
+uv run python -m evals.run   # eval set against the real model (uses quota)
+uv run --group langgraph python langgraph_agent.py "task"   # LangGraph version
+uv run --group langgraph pytest                              # incl. LangGraph tests
 ```
 
 ## Layout
 
-- `config.py` — settings from `.env`
-- `llm.py` — thin client: chat call + retry with exponential backoff on 429 / connection errors
-- `tools/` — registry + `files.py` (read/write/list, sandboxed to WORKSPACE) and `shell.py` (whitelisted commands, no shell=True)
+- `config.py` — settings from `.env`; `build_llm()` returns one `LLM` or a `FailoverLLM`
+- `llm.py` — thin client: chat call + retry with exponential backoff on 429 / connection errors; `FailoverLLM` moves to the next provider (and stays) once one is exhausted
+- `tools/` — registry (pydantic or raw JSON-schema tools) + `files.py` (read/write/list, sandboxed to WORKSPACE), `shell.py` (whitelisted commands, no shell=True), `agents.py` (`spawn_agent`: subagent with fresh context, depth 1)
+- `context.py` — `compact()`: truncates all but the newest `KEEP_TOOL_RESULTS` tool results in what's sent (history and log stay full)
+- `mcp_client.py` — hand-written stdio MCP client; tools registered as `mcp__<server>__<tool>`; config in `mcp.json` (see `mcp.example.json`; not `.mcp.json`, which Claude Code itself would load)
 - `agent.py` — the loop: call model → run tool calls → append results → repeat until no tool calls, `MAX_STEPS`, or a loop (same tool+args+result `LOOP_LIMIT` times)
 - `runlog.py` — `on_event` sink that appends every event to `runs/<timestamp>.jsonl` (messages, tool calls, latency, tokens)
 - `main.py` — CLI with rich output; prints the log path + total tokens at the end
-- `tests/` — loop tests with a scripted fake LLM
+- `evals/` — `cases.py` (task + files + outcome check) and `run.py` (scorecard, results to `runs/eval-*.jsonl` with a tool trace)
+- `langgraph_agent.py` — same agent as a LangGraph graph, for comparison (optional `langgraph` dependency group)
+- `tests/` — loop tests with a scripted fake LLM; `fake_mcp_server.py` for MCP tests
 
 ## Roadmap (do in order)
 
@@ -58,12 +65,32 @@ uv run pytest                # tests use a fake LLM, no network
 2. [x] Log every turn to `runs/*.jsonl` (messages, tool calls, latency, tokens).
 3. [x] Loop detection: stop if the same tool+args repeats N times.
 4. [x] Feed tool/JSON errors back to the model so it self-corrects.
-5. [ ] Provider failover (Gemini → OpenRouter/Groq) on repeated 429.
-6. [ ] Context management: truncate/summarize old tool results.
-7. [ ] `spawn_agent` tool = subagent with a fresh context, returns a summary only.
-8. [ ] MCP client support.
-9. [ ] Small eval set (tasks + expected outcomes) to compare models/prompts.
-10. [ ] Rebuild the same agent in LangGraph and compare.
+5. [x] Provider failover (Gemini → OpenRouter/Groq) on repeated 429.
+6. [x] Context management: truncate/summarize old tool results.
+7. [x] `spawn_agent` tool = subagent with a fresh context, returns a summary only.
+8. [x] MCP client support.
+9. [x] Small eval set (tasks + expected outcomes) to compare models/prompts.
+10. [x] Rebuild the same agent in LangGraph and compare.
+11. [ ] Hooks: `PreToolUse` / `PostToolUse` callbacks that can *block* a tool call
+    (reason goes back to the model) or *modify* its args/result, not just observe
+    like `on_event`. Configure as shell commands in a JSON file, receiving the
+    event as JSON on stdin (same shape as Claude Code hooks).
+12. [ ] Instruction loading: build the system prompt from files instead of the
+    hard-coded `SYSTEM_PROMPT`: a `CLAUDE.md`-style file from the workspace (and
+    parent dirs), plus optional skills loaded on demand. Log the final prompt and
+    measure with evals how instruction length/wording changes results.
+13. [ ] Permissions: per-tool allow / ask / deny rules (e.g. allow `read_file`,
+    ask for `write_file` and `run_command`, deny `run_command(python -c *)`), with
+    a y/n prompt in the CLI and a non-interactive mode for evals. Closes the
+    "shell reaches outside WORKSPACE" gap below.
+
+## Known gaps
+
+- The shell allowlist is not a sandbox: `python -c` and `ls ..` reach outside
+  WORKSPACE (seen in an eval trace). Real isolation needs a container/OS sandbox.
+- Loop detection only catches *identical* calls; a model varying its search
+  args can still burn all MAX_STEPS (the system prompt now covers the known case).
+- Failover is tested with fakes only until a FALLBACK_* key is set.
 
 ## Conventions
 

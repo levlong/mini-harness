@@ -5,10 +5,14 @@ import time
 from collections import Counter
 from collections.abc import Callable
 
+from context import compact
+
 SYSTEM_PROMPT = """You are a careful coding assistant working inside a sandboxed workspace.
 Use the tools to inspect before you change anything. When a tool returns ERROR,
-read it and fix your call instead of repeating it. When the task is done, answer
-with a short summary and do not call more tools."""
+read it and fix your call instead of repeating it. Stay inside the workspace.
+If something the task refers to does not exist, check once with list_dir, then
+say so in your answer: do not keep searching and do not substitute something else.
+When the task is done, answer with a short summary and do not call more tools."""
 
 
 def assistant_to_dict(msg) -> dict:
@@ -66,18 +70,31 @@ def run_agent(
     max_steps: int = 15,
     on_event: Callable[[str, dict], None] = lambda kind, data: None,
     loop_limit: int = 3,
+    keep_tool_results: int = 4,
+    system_prompt: str = SYSTEM_PROMPT,
 ) -> str:
     messages: list[dict] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": task},
     ]
     tools = registry.schemas()
     seen: Counter = Counter()  # call_key -> how many times it happened
+    key_of: dict[str, tuple] = {}  # tool_call_id -> call_key
+    forgotten: set[str] = set()  # tool_call_ids whose result the model can no longer see
     on_event("start", {"messages": messages, "tools": [t["function"]["name"] for t in tools]})
 
     for step in range(1, max_steps + 1):
+        to_send, truncated, saved = compact(messages, keep_tool_results)
+        for tc_id in set(truncated) - forgotten:
+            # The model only sees a stub of this result now, so calling the tool again
+            # to get it back is legitimate: don't count the old call toward a loop.
+            seen[key_of[tc_id]] -= 1
+            forgotten.add(tc_id)
+        if saved:
+            on_event("compacted", {"step": step, "truncated": len(truncated), "chars_saved": saved})
+
         t0 = time.perf_counter()
-        msg = llm.chat(messages, tools)
+        msg = llm.chat(to_send, tools)
         latency = time.perf_counter() - t0
         tool_calls = msg.tool_calls or []
 
@@ -88,6 +105,7 @@ def run_agent(
                 "step": step,
                 "latency_s": round(latency, 3),
                 "usage": getattr(llm, "last_usage", None),  # None for the fake LLM
+                "provider": getattr(llm, "provider", None),  # changes after a failover
                 "message": messages[-1],
             },
         )
@@ -121,6 +139,7 @@ def run_agent(
             )
             key = call_key(tc.function.name, tc.function.arguments, result)
             seen[key] += 1
+            key_of[tc.id] = key
             content = result
             if seen[key] == loop_limit - 1:  # one repeat left: nudge before stopping
                 # Appended to the tool result (not a separate user message) so the
