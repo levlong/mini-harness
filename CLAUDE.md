@@ -53,6 +53,7 @@ uv run --group langgraph pytest                              # incl. LangGraph t
 - `context.py` — `compact()`: truncates all but the newest `KEEP_TOOL_RESULTS` tool results in what's sent (history and log stay full)
 - `mcp_client.py` — hand-written stdio MCP client; tools registered as `mcp__<server>__<tool>`; config in `mcp.json` (see `mcp.example.json`; not `.mcp.json`, which Claude Code itself would load)
 - `agent.py` — the loop: call model → run tool calls → append results → repeat until no tool calls, `MAX_STEPS`, or a loop (same tool+args+result `LOOP_LIMIT` times)
+- `hooks.py` — PreToolUse/PostToolUse shell-command hooks, Claude Code-shaped (JSON on stdin; exit 2 = block; `permissionDecision`, `updatedInput`, `decision: block`, `additionalContext`); `agent.run_tool()` wraps every tool call with them, subagents included. Config in `hooks.json` (see `hooks.example.json`), scripts in `hook_scripts/`
 - `runlog.py` — `on_event` sink that appends every event to `runs/<timestamp>.jsonl` (messages, tool calls, latency, tokens)
 - `main.py` — CLI with rich output; prints the log path + total tokens at the end
 - `evals/` — `cases.py` (task + files + outcome check) and `run.py` (scorecard, results to `runs/eval-*.jsonl` with a tool trace)
@@ -71,7 +72,7 @@ uv run --group langgraph pytest                              # incl. LangGraph t
 8. [x] MCP client support.
 9. [x] Small eval set (tasks + expected outcomes) to compare models/prompts.
 10. [x] Rebuild the same agent in LangGraph and compare.
-11. [ ] Hooks: `PreToolUse` / `PostToolUse` callbacks that can *block* a tool call
+11. [x] Hooks: `PreToolUse` / `PostToolUse` callbacks that can *block* a tool call
     (reason goes back to the model) or *modify* its args/result, not just observe
     like `on_event`. Configure as shell commands in a JSON file, receiving the
     event as JSON on stdin (same shape as Claude Code hooks).
@@ -87,7 +88,10 @@ uv run --group langgraph pytest                              # incl. LangGraph t
 ## Known gaps
 
 - The shell allowlist is not a sandbox: `python -c` and `ls ..` reach outside
-  WORKSPACE (seen in an eval trace). Real isolation needs a container/OS sandbox.
+  WORKSPACE (seen in an eval trace). `hook_scripts/block_outside_paths.py` now
+  blocks the known patterns, but it's a blocklist (a clever command can slip
+  past) and it fails *open*: a hook that crashes (exit 1) doesn't block. Real
+  isolation needs a container/OS sandbox.
 - Loop detection only catches *identical* calls; a model varying its search
   args can still burn all MAX_STEPS (the system prompt now covers the known case).
 - Failover is tested with fakes only until a FALLBACK_* key is set.

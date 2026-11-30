@@ -29,6 +29,7 @@ class Settings:
     max_retries: int = 5
     fallbacks: list[Provider] = field(default_factory=list)
     mcp_config: Path | None = None
+    hooks_config: Path | None = None
 
     @property
     def providers(self) -> list[Provider]:
@@ -49,6 +50,7 @@ def load_settings() -> Settings:
         fallbacks.append(Provider("fallback", os.environ["FALLBACK_API_KEY"], fb_url, fb_model))
 
     mcp = Path(os.getenv("MCP_CONFIG", "mcp.json"))
+    hooks = Path(os.getenv("HOOKS_CONFIG", "hooks.json"))
     return Settings(
         api_key=api_key,
         base_url=os.getenv("BASE_URL", GEMINI_URL),
@@ -61,6 +63,7 @@ def load_settings() -> Settings:
         max_retries=int(os.getenv("MAX_RETRIES", "2" if fallbacks else "5")),
         fallbacks=fallbacks,
         mcp_config=mcp if mcp.exists() else None,
+        hooks_config=hooks if hooks.exists() else None,
     )
 
 

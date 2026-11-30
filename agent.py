@@ -63,6 +63,25 @@ def call_key(name: str, raw_args: str, result: str) -> tuple[str, str, str]:
     return name, args, result
 
 
+def run_tool(registry, hooks, name: str, raw_args: str) -> str:
+    """registry.run wrapped in PreToolUse / PostToolUse hooks (if any)."""
+    if hooks is None:
+        return registry.run(name, raw_args)
+    try:
+        args = json.loads(raw_args or "{}")
+    except json.JSONDecodeError:
+        args = None
+    if not isinstance(args, dict):  # bad args: let the registry explain the error
+        return registry.run(name, raw_args)
+
+    pre = hooks.pre(name, args)
+    if pre.blocked:  # the tool never runs; the reason teaches the model what not to do
+        return f"ERROR: blocked by PreToolUse hook: {pre.reason}"
+    if pre.args is not None:
+        args, raw_args = pre.args, json.dumps(pre.args)
+    return hooks.post(name, args, registry.run(name, raw_args))
+
+
 def run_agent(
     task: str,
     llm,
@@ -72,6 +91,7 @@ def run_agent(
     loop_limit: int = 3,
     keep_tool_results: int = 4,
     system_prompt: str = SYSTEM_PROMPT,
+    hooks=None,
 ) -> str:
     messages: list[dict] = [
         {"role": "system", "content": system_prompt},
@@ -125,7 +145,7 @@ def run_agent(
                 },
             )
             t0 = time.perf_counter()
-            result = registry.run(tc.function.name, tc.function.arguments)
+            result = run_tool(registry, hooks, tc.function.name, tc.function.arguments)
             on_event(
                 "tool_result",
                 {

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [{ "type": "command", "command": "python hook_scripts/block_outside_paths.py" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file",
+        "hooks": [{ "type": "command", "command": "python hook_scripts/check_python_syntax.py" }]
+      }
+    ]
+  }
+}
