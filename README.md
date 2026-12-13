@@ -26,6 +26,7 @@ main.py  main()                                      ── 1. SETUP (once) ─�
 │    └─ llm.py  LLM.__init__()                       (FailoverLLM if FALLBACK_* is set)
 ├─ runlog.py  RunLog.__init__()                      create runs/<timestamp>.jsonl
 │    └─ RunLog.__call__('meta')                      first log line: providers, task
+├─ instructions.py  load_instructions()              system.md + HARNESS.md files + skill list
 ├─ tools/__init__.py  default_registry()             build the toolbox
 │    ├─ tools/files.py   register()                 + list_dir, read_file, write_file
 │    ├─ tools/shell.py   register()                 + run_command

@@ -41,6 +41,7 @@ cp .env.example .env         # then fill GEMINI_API_KEY and MODEL
 uv run python main.py "list the files here and summarize README.md"
 uv run pytest                # tests use a fake LLM, no network
 uv run python -m evals.run   # eval set against the real model (uses quota)
+uv run python -m evals.run --instructions evals/instructions/short.md   # compare instruction files
 uv run --group langgraph python langgraph_agent.py "task"   # LangGraph version
 uv run --group langgraph pytest                              # incl. LangGraph tests
 ```
@@ -54,6 +55,7 @@ uv run --group langgraph pytest                              # incl. LangGraph t
 - `mcp_client.py` — hand-written stdio MCP client; tools registered as `mcp__<server>__<tool>`; config in `mcp.json` (see `mcp.example.json`; not `.mcp.json`, which Claude Code itself would load)
 - `agent.py` — the loop: call model → run tool calls → append results → repeat until no tool calls, `MAX_STEPS`, or a loop (same tool+args+result `LOOP_LIMIT` times)
 - `hooks.py` — PreToolUse/PostToolUse shell-command hooks, Claude Code-shaped (JSON on stdin; exit 2 = block; `permissionDecision`, `updatedInput`, `decision: block`, `additionalContext`); `agent.run_tool()` wraps every tool call with them, subagents included. Config in `hooks.json` (see `hooks.example.json`), scripts in `hook_scripts/`
+- `instructions.py` — builds the system prompt: `prompts/system.md` + `HARNESS.md` from parent dirs and WORKSPACE (outermost first) + one line per skill. Skill bodies (`.harness/skills/<name>/SKILL.md`) load on demand via `load_skill` (`tools/skills.py`), and `compact()` never truncates them. Not named CLAUDE.md, so a parent folder's CLAUDE.md is never sent to the provider
 - `runlog.py` — `on_event` sink that appends every event to `runs/<timestamp>.jsonl` (messages, tool calls, latency, tokens)
 - `main.py` — CLI with rich output; prints the log path + total tokens at the end
 - `evals/` — `cases.py` (task + files + outcome check) and `run.py` (scorecard, results to `runs/eval-*.jsonl` with a tool trace)
@@ -76,7 +78,7 @@ uv run --group langgraph pytest                              # incl. LangGraph t
     (reason goes back to the model) or *modify* its args/result, not just observe
     like `on_event`. Configure as shell commands in a JSON file, receiving the
     event as JSON on stdin (same shape as Claude Code hooks).
-12. [ ] Instruction loading: build the system prompt from files instead of the
+12. [x] Instruction loading: build the system prompt from files instead of the
     hard-coded `SYSTEM_PROMPT`: a `CLAUDE.md`-style file from the workspace (and
     parent dirs), plus optional skills loaded on demand. Log the final prompt and
     measure with evals how instruction length/wording changes results.
@@ -94,6 +96,9 @@ uv run --group langgraph pytest                              # incl. LangGraph t
   isolation needs a container/OS sandbox.
 - Loop detection only catches *identical* calls; a model varying its search
   args can still burn all MAX_STEPS (the system prompt now covers the known case).
+- `HARNESS.md` and skills are trusted as-is: running in a cloned repo means
+  following whatever its files say (prompt injection).
+- `langgraph_agent.py` has only the base prompt: no hooks, HARNESS.md or skills.
 - Failover is tested with fakes only until a FALLBACK_* key is set.
 
 ## Conventions

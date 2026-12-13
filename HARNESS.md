@@ -1,0 +1,4 @@
+- Python 3.12 project. Run the tests with `pytest -q`.
+- Never read `.env`: it holds API keys. Use `.env.example` to see the settings.
+- Skip `.venv/`, `runs/` and `uv.lock` when searching: large and not source code.
+- To add or change a tool, use the `add-tool` skill.

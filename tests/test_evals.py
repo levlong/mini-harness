@@ -47,3 +47,16 @@ def test_llm_error_is_recorded_not_raised():
 
     r = run_case(BY_NAME["read_fact"], Broken())
     assert not r["passed"] and r["error"] == "ConnectionError: down"
+
+
+def test_instruction_variant_reaches_prompt_and_is_scored():
+    seen = []
+
+    class Fake:
+        def chat(self, messages, tools=None):
+            seen.append(messages[0]["content"])
+            return NS(content="8421\nChecked: yes", tool_calls=None)
+
+    r = run_case(BY_NAME["read_fact"], Fake(), instructions_text="End with `Checked: yes`")
+    assert "End with `Checked: yes`" in seen[0] and r["rule_followed"] is True
+    assert run_case(BY_NAME["read_fact"], Fake())["rule_followed"] is None  # no rule given

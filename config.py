@@ -30,6 +30,7 @@ class Settings:
     fallbacks: list[Provider] = field(default_factory=list)
     mcp_config: Path | None = None
     hooks_config: Path | None = None
+    instructions_file: str = "HARNESS.md"
 
     @property
     def providers(self) -> list[Provider]:
@@ -64,6 +65,7 @@ def load_settings() -> Settings:
         fallbacks=fallbacks,
         mcp_config=mcp if mcp.exists() else None,
         hooks_config=hooks if hooks.exists() else None,
+        instructions_file=os.getenv("INSTRUCTIONS_FILE", "HARNESS.md"),
     )
 
 

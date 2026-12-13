@@ -21,7 +21,7 @@ class SpawnArgs(BaseModel):
     )
 
 
-def register(reg, workspace, llm, on_event=None, max_steps: int = 10, hooks=None):
+def register(reg, workspace, llm, on_event=None, max_steps: int = 10, hooks=None, instructions=None):
     @reg.register(
         "spawn_agent",
         "Delegate a self-contained subtask (e.g. searching many files) to a subagent "
@@ -40,10 +40,11 @@ def register(reg, workspace, llm, on_event=None, max_steps: int = 10, hooks=None
         answer = run_agent(
             task,
             llm,
-            default_registry(workspace),
+            default_registry(workspace, instructions=instructions),
             max_steps=max_steps,
             on_event=child_event,
-            system_prompt=SYSTEM_PROMPT + SUBAGENT_RULES,
+            # project rules and skills bind the child too, like hooks do
+            system_prompt=(instructions.prompt if instructions else SYSTEM_PROMPT) + "\n" + SUBAGENT_RULES,
             hooks=hooks,
         )
         return f"Subagent result:\n{answer}"

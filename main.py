@@ -6,6 +6,7 @@ from rich.panel import Panel
 from agent import run_agent
 from config import build_llm, load_settings
 from hooks import Hooks
+from instructions import load_instructions
 from mcp_client import load_mcp
 from runlog import RunLog
 from tools import default_registry
@@ -24,6 +25,9 @@ def show(kind: str, data: dict):
     elif kind == "hook" and (data["exit"] != 0 or data["stdout"]):  # quiet when a hook just says ok
         style = "red" if data["exit"] == 2 else "yellow"
         console.print(f"{who}   [{style}]hook {data['event']} {data['tool']}: exit {data['exit']} {data['stderr'] or data['stdout']}[/]")
+    elif kind == "instructions":
+        files, skills = ", ".join(data["files"]) or "none", ", ".join(data["skills"]) or "none"
+        console.print(f"[dim]instructions: {files} | skills: {skills} | prompt: {data['prompt_chars']} chars[/]")
     elif kind == "compacted":
         console.print(f"{who}[dim]context: truncated {data['truncated']} old tool results (-{data['chars_saved']} chars)[/]")
     elif kind == "loop_warning":
@@ -50,7 +54,16 @@ def main():
         if s.hooks_config
         else None
     )
-    registry = default_registry(s.workspace, llm=llm, on_event=on_event, hooks=hooks)
+    instructions = load_instructions(s.workspace, s.instructions_file)
+    on_event(
+        "instructions",
+        {
+            "files": [str(f) for f in instructions.files],
+            "skills": list(instructions.skills),
+            "prompt_chars": len(instructions.prompt),  # the prompt itself is in the "start" event
+        },
+    )
+    registry = default_registry(s.workspace, llm=llm, on_event=on_event, hooks=hooks, instructions=instructions)
     mcp_clients = load_mcp(registry, s.mcp_config) if s.mcp_config else []
     if hooks:
         console.print(f"[dim]hooks: {s.hooks_config}[/]")
@@ -60,6 +73,7 @@ def main():
     try:
         answer = run_agent(
             task, llm, registry, s.max_steps, on_event, s.loop_limit, s.keep_tool_results,
+            system_prompt=instructions.prompt,
             hooks=hooks,
         )
     except Exception as e:  # e.g. retries exhausted on 429: keep the evidence

@@ -7,6 +7,7 @@ acted on it.
 """
 
 TRUNCATE_TO = 300  # chars kept from an old tool result
+NEVER_TRUNCATE = {"load_skill"}  # instructions, not data: must stay readable for the whole task
 
 
 def compact(messages: list[dict], keep_recent: int = 4) -> tuple[list[dict], list[str], int]:
@@ -15,7 +16,13 @@ def compact(messages: list[dict], keep_recent: int = 4) -> tuple[list[dict], lis
     The newest `keep_recent` tool results are sent in full; older ones longer
     than TRUNCATE_TO are cut, with a note telling the model how to get them back.
     """
-    tool_idx = [i for i, m in enumerate(messages) if m["role"] == "tool"]
+    pinned = {
+        tc["id"]
+        for m in messages
+        for tc in m.get("tool_calls") or []
+        if tc["function"]["name"] in NEVER_TRUNCATE
+    }
+    tool_idx = [i for i, m in enumerate(messages) if m["role"] == "tool" and m["tool_call_id"] not in pinned]
     old = set(tool_idx[: len(tool_idx) - keep_recent]) if keep_recent > 0 else set(tool_idx)
 
     out, truncated, saved = [], [], 0

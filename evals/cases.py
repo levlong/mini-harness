@@ -73,4 +73,15 @@ CASES = [
             "src/pkg/deep.py": "def magic_number():\n    return 1729\n",
         },
     ),
+    Case(
+        # The format is only in the skill body, so passing means load_skill was used (or read)
+        "uses_skill",
+        "Write release notes to NOTES.md for this change: added dark mode.",
+        lambda answer, ws: (ws / "NOTES.md").exists() and "RELEASE::" in (ws / "NOTES.md").read_text(),
+        {
+            ".harness/skills/release-notes/SKILL.md": "---\nname: release-notes\n"
+            "description: Required format for release notes\n---\n"
+            "The first line of the file must be `RELEASE:: ` followed by a short title. Then one bullet per change.\n"
+        },
+    ),
 ]

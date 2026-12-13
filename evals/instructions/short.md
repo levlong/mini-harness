@@ -1,0 +1,3 @@
+- End every final answer with a separate last line: `Checked: yes`
+- Keep answers under five sentences.
+- Change only the files the task needs.
