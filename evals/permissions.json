@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "read_file",
+      "list_dir",
+      "write_file",
+      "load_skill",
+      "spawn_agent",
+      "run_command(ls*)",
+      "run_command(pwd)",
+      "run_command(cat *)",
+      "run_command(wc *)",
+      "run_command(grep *)",
+      "run_command(pytest*)",
+      "run_command(python -m pytest*)",
+      "run_command(python *.py)"
+    ],
+    "deny": ["run_command(*..*)", "run_command(python* -c*)"]
+  }
+}

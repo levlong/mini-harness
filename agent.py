@@ -57,9 +57,9 @@ def call_key(name: str, raw_args: str, result: str) -> tuple[str, str, str]:
     return name, args, result
 
 
-def run_tool(registry, hooks, name: str, raw_args: str) -> str:
-    """registry.run wrapped in PreToolUse / PostToolUse hooks (if any)."""
-    if hooks is None:
+def run_tool(registry, hooks, name: str, raw_args: str, permissions=None) -> str:
+    """PreToolUse hooks -> permission check -> registry.run -> PostToolUse hooks."""
+    if name not in registry.tools:  # nothing would run, so nothing to ask about
         return registry.run(name, raw_args)
     try:
         args = json.loads(raw_args or "{}")
@@ -68,12 +68,17 @@ def run_tool(registry, hooks, name: str, raw_args: str) -> str:
     if not isinstance(args, dict):  # bad args: let the registry explain the error
         return registry.run(name, raw_args)
 
-    pre = hooks.pre(name, args)
-    if pre.blocked:  # the tool never runs; the reason teaches the model what not to do
-        return f"ERROR: blocked by PreToolUse hook: {pre.reason}"
-    if pre.args is not None:
-        args, raw_args = pre.args, json.dumps(pre.args)
-    return hooks.post(name, args, registry.run(name, raw_args))
+    if hooks is not None:
+        pre = hooks.pre(name, args)
+        if pre.blocked:  # the tool never runs; the reason teaches the model what not to do
+            return f"ERROR: blocked by PreToolUse hook: {pre.reason}"
+        if pre.args is not None:
+            args, raw_args = pre.args, json.dumps(pre.args)
+    # After the hooks, so the rules (and the user) see the args that will really be used
+    if permissions is not None and (refused := permissions.check(name, args)):
+        return f"ERROR: {refused}"
+    result = registry.run(name, raw_args)
+    return hooks.post(name, args, result) if hooks is not None else result
 
 
 def run_agent(
@@ -86,6 +91,7 @@ def run_agent(
     keep_tool_results: int = 4,
     system_prompt: str = SYSTEM_PROMPT,
     hooks=None,
+    permissions=None,
 ) -> str:
     messages: list[dict] = [
         {"role": "system", "content": system_prompt},
@@ -139,7 +145,7 @@ def run_agent(
                 },
             )
             t0 = time.perf_counter()
-            result = run_tool(registry, hooks, tc.function.name, tc.function.arguments)
+            result = run_tool(registry, hooks, tc.function.name, tc.function.arguments, permissions)
             on_event(
                 "tool_result",
                 {

@@ -23,8 +23,10 @@ from rich.table import Table
 from agent import run_agent
 from evals.cases import CASES, Case
 from instructions import load_instructions
+from permissions import Permissions
 from tools import default_registry
 
+PERMISSIONS = Path(__file__).with_name("permissions.json")
 RULE = "Checked: yes"  # in both evals/instructions/*.md files: was it followed?
 
 
@@ -40,10 +42,12 @@ def run_case(case: Case, llm, max_steps: int = 15, instructions_text: str = "") 
             (ws / rel).parent.mkdir(parents=True, exist_ok=True)
             (ws / rel).write_text(content, encoding="utf-8")
         ins = load_instructions(ws, "EVAL.md" if instructions_text else "")
-        registry = default_registry(ws, llm=llm, on_event=on_event, instructions=ins)
+        # no `ask`: anything the rules don't allow is refused, so evals never wait for a person
+        perms = Permissions.from_file(PERMISSIONS, ws, on_event=on_event)
+        registry = default_registry(ws, llm=llm, on_event=on_event, instructions=ins, permissions=perms)
         t0 = time.perf_counter()
         try:
-            answer = run_agent(case.task, llm, registry, max_steps, on_event, system_prompt=ins.prompt)
+            answer = run_agent(case.task, llm, registry, max_steps, on_event, system_prompt=ins.prompt, permissions=perms)
             error = None
         except Exception as e:  # e.g. 429 after all retries: record it, keep going
             answer, error = "", f"{type(e).__name__}: {e}"
@@ -63,6 +67,7 @@ def run_case(case: Case, llm, max_steps: int = 15, instructions_text: str = "") 
         "steps": sum(1 for d in calls if d.get("agent") != "sub"),
         "llm_calls": len(calls),  # includes subagent calls
         "tool_errors": sum(d["error"] for d in tool_results),
+        "denied": [f"{d['tool']} {d['subject']}" for k, d in events if k == "permission" and d["decision"] == "deny"],
         "tokens": sum((d.get("usage") or {}).get("total_tokens") or 0 for d in calls),
         "seconds": round(seconds, 1),
         "stopped_by": next((k for k, d in events if k in ("loop_detected", "max_steps") and d.get("agent") != "sub"), None),
@@ -99,14 +104,14 @@ def main():
         results.append(run_case(case, llm, s.max_steps, text))
 
     table = Table(title=f"evals: {s.model}, instructions: {variant}")
-    for col in ("case", "pass", "rule", "steps", "llm calls", "tool errors", "tokens", "sec", "note"):
+    for col in ("case", "pass", "rule", "steps", "llm calls", "tool errors", "denied", "tokens", "sec", "note"):
         table.add_column(col)
     for r in results:
         note = r["error"] or r["stopped_by"] or ("" if r["passed"] else r["answer"][:60].replace("\n", " "))
         table.add_row(
             r["case"], "[green]PASS[/]" if r["passed"] else "[red]FAIL[/]",
             {True: "yes", False: "[red]no[/]", None: "-"}[r["rule_followed"]], str(r["steps"]),
-            str(r["llm_calls"]), str(r["tool_errors"]), str(r["tokens"]), str(r["seconds"]), note,
+            str(r["llm_calls"]), str(r["tool_errors"]), str(len(r["denied"])), str(r["tokens"]), str(r["seconds"]), note,
         )
     console.print(table)
     passed = sum(r["passed"] for r in results)

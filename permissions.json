@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "read_file",
+      "list_dir",
+      "load_skill",
+      "spawn_agent",
+      "run_command(ls)",
+      "run_command(ls -la)",
+      "run_command(pwd)",
+      "run_command(git status)"
+    ],
+    "deny": [
+      "read_file(*.env)",
+      "write_file(*.env)",
+      "run_command(*.env*)",
+      "run_command(python* -c*)",
+      "write_file(.git/*)",
+      "write_file(permissions.json)",
+      "write_file(hooks.json)",
+      "write_file(hook_scripts/*)",
+      "write_file(mcp.json)"
+    ]
+  }
+}

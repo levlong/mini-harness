@@ -55,6 +55,7 @@ uv run --group langgraph pytest                              # incl. LangGraph t
 - `mcp_client.py` — hand-written stdio MCP client; tools registered as `mcp__<server>__<tool>`; config in `mcp.json` (see `mcp.example.json`; not `.mcp.json`, which Claude Code itself would load)
 - `agent.py` — the loop: call model → run tool calls → append results → repeat until no tool calls, `MAX_STEPS`, or a loop (same tool+args+result `LOOP_LIMIT` times)
 - `hooks.py` — PreToolUse/PostToolUse shell-command hooks, Claude Code-shaped (JSON on stdin; exit 2 = block; `permissionDecision`, `updatedInput`, `decision: block`, `additionalContext`); `agent.run_tool()` wraps every tool call with them, subagents included. Config in `hooks.json` (see `hooks.example.json`), scripts in `hook_scripts/`
+- `permissions.py` — allow/ask/deny rules (`tool` or `tool(pattern)`) from `permissions.json`; deny > ask > allow, unlisted = ask. Checked in `agent.run_tool()` after PreToolUse hooks, subagents included. y/a/n prompt in `main.py`; no terminal = ask becomes refuse. Evals use `evals/permissions.json`
 - `instructions.py` — builds the system prompt: `prompts/system.md` + `HARNESS.md` from parent dirs and WORKSPACE (outermost first) + one line per skill. Skill bodies (`.harness/skills/<name>/SKILL.md`) load on demand via `load_skill` (`tools/skills.py`), and `compact()` never truncates them. Not named CLAUDE.md, so a parent folder's CLAUDE.md is never sent to the provider
 - `runlog.py` — `on_event` sink that appends every event to `runs/<timestamp>.jsonl` (messages, tool calls, latency, tokens)
 - `main.py` — CLI with rich output; prints the log path + total tokens at the end
@@ -82,23 +83,26 @@ uv run --group langgraph pytest                              # incl. LangGraph t
     hard-coded `SYSTEM_PROMPT`: a `CLAUDE.md`-style file from the workspace (and
     parent dirs), plus optional skills loaded on demand. Log the final prompt and
     measure with evals how instruction length/wording changes results.
-13. [ ] Permissions: per-tool allow / ask / deny rules (e.g. allow `read_file`,
+13. [x] Permissions: per-tool allow / ask / deny rules (e.g. allow `read_file`,
     ask for `write_file` and `run_command`, deny `run_command(python -c *)`), with
     a y/n prompt in the CLI and a non-interactive mode for evals. Closes the
     "shell reaches outside WORKSPACE" gap below.
 
 ## Known gaps
 
-- The shell allowlist is not a sandbox: `python -c` and `ls ..` reach outside
-  WORKSPACE (seen in an eval trace). `hook_scripts/block_outside_paths.py` now
-  blocks the known patterns, but it's a blocklist (a clever command can slip
-  past) and it fails *open*: a hook that crashes (exit 1) doesn't block. Real
-  isolation needs a container/OS sandbox.
+- No real sandbox. Permissions put a person in front of unlisted shell commands
+  and refuse them when nobody is there, but an *approved* command can still reach
+  anything the user can: `pytest` or `python x.py` runs whatever code the model
+  wrote. Pattern rules are text matching, not containment, and hooks fail *open*
+  (a crashing hook doesn't block). Isolation needs a container/OS sandbox.
+- File contents read by tools go to the provider. `read_file(*.env)` is denied,
+  but an approved `grep -r` could still print `.env`.
 - Loop detection only catches *identical* calls; a model varying its search
   args can still burn all MAX_STEPS (the system prompt now covers the known case).
 - `HARNESS.md` and skills are trusted as-is: running in a cloned repo means
   following whatever its files say (prompt injection).
-- `langgraph_agent.py` has only the base prompt: no hooks, HARNESS.md or skills.
+- `langgraph_agent.py` has only the base prompt: no hooks, permissions, HARNESS.md
+  or skills. It runs tools unchecked.
 - Failover is tested with fakes only until a FALLBACK_* key is set.
 
 ## Conventions

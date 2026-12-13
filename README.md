@@ -44,6 +44,7 @@ main.py  main()                                      ── 1. SETUP (once) ─�
    ├─ agent.py    assistant_to_dict(msg)             SDK object → dict (keeps thought_signature)
    ├─ on_event('llm_call')   ──► RunLog + show       latency, tokens, provider
    ├─ on_event('tool_call')  ──► RunLog + show
+   ├─ agent.py  run_tool()                           PreToolUse hooks → permission check (allow / ask / deny)
    ├─ tools/__init__.py  Registry.run('run_command', '{"command": ...}')
    │    └─ tools/shell.py  run_command()             parse JSON → validate → subprocess
    │                         ← "exit=0\n14 README.md"

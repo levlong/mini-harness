@@ -99,7 +99,7 @@ class Registry:
             return f"ERROR: {type(e).__name__}: {e}"
 
 
-def default_registry(workspace, llm=None, on_event=None, subagent_steps: int = 10, hooks=None, instructions=None) -> Registry:
+def default_registry(workspace, llm=None, on_event=None, subagent_steps: int = 10, hooks=None, instructions=None, permissions=None) -> Registry:
     """Local tools. Pass `llm` to also get spawn_agent (subagents get no spawn_agent)."""
     from tools import files, shell
 
@@ -113,5 +113,5 @@ def default_registry(workspace, llm=None, on_event=None, subagent_steps: int = 1
     if llm is not None:
         from tools import agents
 
-        agents.register(reg, workspace, llm, on_event, subagent_steps, hooks, instructions)
+        agents.register(reg, workspace, llm, on_event, subagent_steps, hooks, instructions, permissions)
     return reg
